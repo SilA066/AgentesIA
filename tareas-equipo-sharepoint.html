@@ -1,0 +1,1368 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tablero de tareas del equipo · SharePoint</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<!-- MSAL: librería oficial de Microsoft para login corporativo (Entra ID / Azure AD) -->
+<script src="https://alcdn.msauth.net/browser/2.38.3/js/msal-browser.min.js"></script>
+<style>
+  :root{
+    --bg:#14181f; --panel:#1b212b; --panel-2:#20293a;
+    --line:#2b3646; --line-soft:#232d3b;
+    --text:#e8ecf2; --muted:#8b97a8;
+    --accent:#6fb3ff; --accent-dim:rgba(111,179,255,.12);
+    --amber:#f0b25a; --amber-dim:rgba(240,178,90,.12);
+    --green:#57c98a; --green-dim:rgba(87,201,138,.14);
+    --red:#e5726f; --red-dim:rgba(229,114,111,.12);
+    --purple:#b28cff; --purple-dim:rgba(178,140,255,.14);
+    --radius:8px;
+    --font-body:'Inter',-apple-system,'Segoe UI',Roboto,sans-serif;
+    --font-mono:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg);color:var(--text);font-family:var(--font-body);font-size:14px;line-height:1.5}
+  body{padding:0 0 64px}
+
+  .statusbar{
+    position:sticky;top:0;z-index:20;
+    display:flex;align-items:center;gap:18px;flex-wrap:wrap;
+    padding:10px 24px;background:rgba(20,24,31,.92);backdrop-filter:blur(6px);
+    border-bottom:1px solid var(--line);
+    font-family:var(--font-mono);font-size:12px;color:var(--muted);
+  }
+  .statusbar .brand{color:var(--text);font-weight:600;letter-spacing:.04em}
+  .chip{display:inline-flex;align-items:center;gap:7px;padding:3px 10px;border:1px solid var(--line);border-radius:999px;white-space:nowrap}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex:none}
+  .chip.ok{border-color:rgba(87,201,138,.4);color:var(--green)}
+  .chip.ok .dot{background:var(--green);animation:pulse 2.4s ease-in-out infinite}
+  .chip.warn{border-color:rgba(240,178,90,.45);color:var(--amber)}
+  .chip.warn .dot{background:var(--amber)}
+  .chip.err{border-color:rgba(229,114,111,.5);color:var(--red)}
+  .chip.err .dot{background:var(--red)}
+  .chip.admin-on{border-color:rgba(240,178,90,.45);color:var(--amber)}
+  .chip.admin-on .dot{background:var(--amber)}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  @media (prefers-reduced-motion: reduce){ .chip.ok .dot{animation:none} }
+
+  .banner{
+    display:none;margin:16px 24px 0;padding:12px 16px;
+    border-radius:var(--radius);font-size:13px;
+  }
+  .banner.visible{display:block}
+  .banner.warn{background:var(--amber-dim);border:1px solid rgba(240,178,90,.5);color:var(--amber)}
+  .banner.err{background:var(--red-dim);border:1px solid rgba(229,114,111,.5);color:var(--red)}
+
+  .login-box{padding:60px 40px;text-align:center;max-width:560px;margin:40px auto;
+             background:var(--panel);border:1px solid var(--line);border-radius:var(--radius)}
+  .login-box h2{justify-content:center;margin-bottom:8px}
+  .login-box p{color:var(--muted);margin-bottom:20px;font-size:13px}
+  .login-box button{padding:10px 24px;font-size:14px}
+
+  .wrap{max-width:1180px;margin:0 auto;padding:24px}
+  h1{font-size:22px;font-weight:700;letter-spacing:-.01em;margin-bottom:4px}
+  .subtitle{color:var(--muted);font-size:13px;margin-bottom:24px}
+  h2{font-size:15px;font-weight:600;margin:40px 0 4px;display:flex;align-items:center;gap:10px}
+  h2 .rule{flex:1;height:1px;background:var(--line-soft)}
+  h2.overdue-title{color:var(--red)}
+  .section-note{color:var(--muted);font-size:12.5px;margin-bottom:14px}
+
+  .controls{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+  .field{display:flex;flex-direction:column;gap:5px}
+  .field label{font-size:11px;font-family:var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  input[type=text],input[type=password],input[type=date],input[type=datetime-local]{
+    background:var(--panel);border:1px solid var(--line);border-radius:6px;
+    color:var(--text);font-family:var(--font-body);font-size:13px;padding:7px 10px;
+    transition:border-color .15s;
+  }
+  input:focus-visible{outline:none;border-color:var(--accent)}
+  input:disabled{opacity:.45;cursor:not-allowed}
+  input[type=date],input[type=datetime-local]{font-family:var(--font-mono);font-size:12px;color-scheme:dark}
+  ::placeholder{color:#5b6675}
+  .pin-field input{width:120px;letter-spacing:.3em;font-family:var(--font-mono)}
+  .pin-field.active input{border-color:var(--amber)}
+  .field-hint{font-size:11px;color:var(--muted);font-family:var(--font-mono);margin-top:3px;max-width:280px}
+
+  .add-row{display:flex;gap:10px;margin-bottom:8px}
+  .add-row input{flex:1}
+  button{
+    background:var(--accent-dim);border:1px solid rgba(111,179,255,.4);color:var(--accent);
+    font-family:var(--font-body);font-size:13px;font-weight:500;
+    padding:7px 16px;border-radius:6px;cursor:pointer;transition:background .15s;
+  }
+  button:hover{background:rgba(111,179,255,.2)}
+  button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  button.ghost{background:transparent;border-color:var(--line);color:var(--muted);padding:3px 9px;font-size:12px}
+  button.ghost:hover{color:var(--text);border-color:var(--muted)}
+  button.danger{background:transparent;border-color:transparent;color:var(--muted);padding:4px 8px;font-size:15px;line-height:1}
+  button.danger:hover{color:var(--red);background:var(--red-dim)}
+
+  .table-scroll{overflow-x:auto;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel)}
+  .table-scroll.overdue{border-color:rgba(229,114,111,.4)}
+  table{border-collapse:collapse;width:100%;min-width:1100px}
+  th{
+    text-align:left;font-family:var(--font-mono);font-size:10.5px;font-weight:600;
+    letter-spacing:.08em;text-transform:uppercase;color:var(--muted);
+    padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap;background:var(--panel-2);
+  }
+  td{padding:10px 12px;border-bottom:1px solid var(--line-soft);vertical-align:top}
+  tr:last-child td{border-bottom:none}
+  tr.done td{opacity:.55}
+  tr.done .task-title{text-decoration:line-through;text-decoration-color:var(--green)}
+  .task-title{font-weight:500;max-width:260px}
+  .task-meta{font-size:11px;color:var(--muted);font-family:var(--font-mono);margin-top:3px}
+  td input[type=text]{width:100%;min-width:110px}
+  input[type=checkbox]{width:16px;height:16px;accent-color:var(--green);cursor:pointer;margin-top:2px}
+  .deadline-cell .locked-note,
+  .owner-cell .locked-note{font-size:10.5px;color:var(--muted);font-family:var(--font-mono);margin-top:4px}
+  .overdue-note{color:var(--red);font-family:var(--font-mono);font-size:10.5px;margin-top:4px}
+
+  /* Chips de owners múltiples (celda Owner) */
+  .owner-chips{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:4px}
+  .owner-chip{
+    display:inline-flex;align-items:center;gap:2px;
+    background:var(--panel-2);border:1px solid var(--line);
+    border-radius:999px;padding:2px 4px 2px 10px;
+    font-size:12px;color:var(--text);white-space:nowrap;
+  }
+  .owner-chip .chip-x{
+    background:none;border:none;color:var(--muted);
+    font-size:14px;line-height:1;padding:0 6px;cursor:pointer;border-radius:50%;
+  }
+  .owner-chip .chip-x:hover{background:var(--red-dim);color:var(--red)}
+  .owner-add-input{font-size:12px;padding:5px 8px;width:100%;min-width:110px}
+  .owner-empty{color:var(--muted);font-style:italic;font-size:12px;margin-bottom:4px}
+
+  /* Autor del track (quién lo cargó) */
+  .track-by{font-size:10.5px;color:var(--muted);font-family:var(--font-mono);margin-left:6px}
+  .track-by.orphan{color:var(--amber)}
+
+  .cat-cell input{min-width:100px}
+  .cat-badge{
+    display:inline-block;font-family:var(--font-mono);font-size:11px;font-weight:600;
+    color:var(--purple);background:var(--purple-dim);border-radius:5px;padding:2px 8px;
+  }
+  .cat-badge.empty{color:var(--muted);background:transparent;border:1px dashed var(--line);font-weight:400}
+
+  .hours-total{
+    display:inline-block;font-family:var(--font-mono);font-size:12px;font-weight:600;
+    color:var(--green);background:var(--green-dim);border-radius:5px;padding:2px 8px;margin-bottom:8px;
+  }
+  .hours-total.zero{color:var(--muted);background:transparent;border:1px dashed var(--line)}
+  .track-row{display:flex;align-items:center;gap:6px;margin-bottom:5px}
+  .track-row .sep{color:var(--muted);font-family:var(--font-mono);font-size:11px}
+  .track-invalid{border-color:rgba(229,114,111,.6)!important}
+
+  .subtasks-summary{
+    display:inline-block;font-family:var(--font-mono);font-size:11px;font-weight:600;
+    color:var(--accent);background:var(--accent-dim);border-radius:5px;padding:2px 8px;margin-bottom:6px;
+  }
+  .subtasks-summary.empty{color:var(--muted);background:transparent;border:1px dashed var(--line)}
+  .sub-row{display:flex;align-items:center;gap:6px;margin-bottom:4px}
+  .sub-row input[type=text]{font-size:12.5px;padding:5px 8px}
+  .sub-row .sub-text.done{text-decoration:line-through;color:var(--muted)}
+  .sub-add{display:flex;gap:5px;margin-top:6px}
+  .sub-add input{font-size:12.5px;padding:5px 8px;flex:1;min-width:120px}
+  .sub-add button{padding:4px 10px;font-size:12px}
+  .sub-readonly{font-size:12.5px;color:var(--text);padding:3px 0}
+  .sub-readonly.done{text-decoration:line-through;color:var(--muted)}
+  .sub-locked-note{font-size:10.5px;color:var(--muted);font-family:var(--font-mono);margin-top:4px}
+
+  .delay-badge{
+    display:inline-block;font-family:var(--font-mono);font-size:12px;font-weight:600;
+    color:var(--red);background:var(--red-dim);border-radius:5px;padding:2px 10px;
+  }
+
+  .week-nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+  .week-label{font-family:var(--font-mono);font-size:12px;color:var(--muted);margin-left:6px}
+  .week-label .current-tag{color:var(--green);margin-left:6px}
+
+  .empty{padding:28px;text-align:center;color:var(--muted);font-size:13px}
+
+  .owner-block{margin-bottom:28px}
+  .owner-name{
+    font-family:var(--font-mono);font-size:13px;font-weight:600;color:var(--accent);
+    margin-bottom:8px;display:flex;align-items:center;gap:8px;
+  }
+  .owner-name::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--accent);display:inline-block}
+  table.agenda{min-width:820px;table-layout:fixed}
+  table.agenda th:first-child, table.agenda td:first-child{width:88px}
+  table.agenda td{
+    height:34px;padding:4px 8px;font-size:11px;font-family:var(--font-mono);
+    color:var(--muted);border-right:1px solid var(--line-soft);
+  }
+  table.agenda td:last-child{border-right:none}
+  table.agenda td.slot-label{color:var(--muted);font-size:10.5px;white-space:nowrap}
+  table.agenda td.busy{background:var(--accent-dim);color:var(--text);border-left:2px solid var(--accent)}
+  table.agenda td .cell-task{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10.5px}
+  .today-col{background:rgba(255,255,255,.025)}
+
+  /* ------- botón de reportes en la barra superior ------- */
+  .btn-reports{
+    margin-left:auto;padding:4px 12px;font-size:12px;
+    background:var(--accent-dim);border:1px solid rgba(111,179,255,.4);color:var(--accent);
+    border-radius:6px;cursor:pointer;font-family:var(--font-mono);letter-spacing:.04em;
+    transition:background .15s;
+  }
+  .btn-reports:hover:not(:disabled){background:rgba(111,179,255,.2)}
+  .btn-reports:disabled{opacity:.35;cursor:not-allowed}
+
+  /* ------- overlay de reportes ------- */
+  .reports-overlay{
+    display:none;position:fixed;inset:0;background:var(--bg);
+    z-index:100;overflow-y:auto;padding:24px;
+  }
+  .reports-overlay.visible{display:block}
+  .report-inner{max-width:1040px;margin:0 auto}
+  .report-controls{display:flex;gap:12px;margin-bottom:24px;align-items:center;flex-wrap:wrap}
+  .report-controls h1{flex:1;margin:0}
+  .report-block{margin-bottom:40px}
+  .report-block h3{
+    font-size:14px;font-weight:600;margin:24px 0 10px;color:var(--muted);
+    font-family:var(--font-mono);letter-spacing:.04em;text-transform:uppercase;
+  }
+  .chart-container{
+    padding:20px;background:var(--panel);border:1px solid var(--line);
+    border-radius:var(--radius);margin-bottom:16px;
+  }
+  .chart-container svg{display:block;width:100%;height:auto;color:var(--text)}
+  .chart-container svg .bar{fill:var(--accent)}
+  .chart-container svg .bar-label{font-family:'Inter',sans-serif;font-size:12px;fill:var(--text)}
+  .chart-container svg .bar-value{font-family:'JetBrains Mono',monospace;font-size:11px;fill:var(--muted)}
+  .report-empty{padding:20px;color:var(--muted);font-size:13px;text-align:center;
+                background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--radius)}
+  .month-table{min-width:auto}
+  .month-table th, .month-table td{white-space:nowrap}
+  .month-table td.num, .month-table th.num{text-align:right;font-family:var(--font-mono);font-size:12px}
+  .month-table tr.total-row td{font-weight:600;background:var(--panel-2)}
+  .report-meta{color:var(--muted);font-size:12px;font-family:var(--font-mono);margin-bottom:8px}
+
+  /* ------- impresión: solo el contenido del reporte ------- */
+  @media print{
+    .statusbar, .banner, .wrap{display:none !important}
+    body{background:white !important;color:black !important;padding:0 !important;font-size:11pt}
+    .reports-overlay{
+      position:static !important;display:block !important;
+      background:white !important;color:black !important;
+      padding:0 !important;overflow:visible !important;
+    }
+    .report-controls{display:none !important}
+    .report-inner{max-width:100% !important}
+    .report-block{page-break-inside:avoid;margin-bottom:20px}
+    .report-block h3, .report-block h2{color:black !important;page-break-after:avoid}
+    .report-inner h1{color:black !important;margin-bottom:8px}
+    .chart-container{background:white !important;border:1px solid #999 !important;padding:12px !important}
+    .chart-container svg{color:black !important}
+    .chart-container svg .bar{fill:#4a5f7a !important}
+    .chart-container svg .bar-label, .chart-container svg .bar-value{fill:black !important}
+    .table-scroll{border:none !important;overflow:visible !important;background:white !important}
+    table{color:black !important;min-width:auto !important;width:100% !important}
+    th{background:#eee !important;color:black !important;border-color:#999 !important}
+    td{color:black !important;border-color:#ccc !important;padding:5px 8px !important}
+    .cat-badge{color:black !important;background:#eee !important;border:1px solid #999 !important;font-weight:400 !important}
+    .report-meta{color:#555 !important}
+    tr.total-row td{background:#e5e5e5 !important}
+  }
+</style>
+</head>
+<body>
+
+<div class="statusbar">
+  <span class="brand">TABLERO · EQUIPO · SP</span>
+  <span class="chip" id="syncChip"><span class="dot"></span><span id="syncLabel">sin conexión</span></span>
+  <span class="chip" id="adminChip"><span class="dot"></span><span id="adminLabel">admin: off</span></span>
+  <span class="chip" id="userChip"><span class="dot"></span><span id="userLabel">no autenticado</span></span>
+  <button id="btnReports" class="btn-reports" disabled title="Habilitá el modo admin con el PIN para acceder">📊 Ver reportes</button>
+</div>
+
+<div class="banner err" id="errorBanner"></div>
+<div class="banner warn" id="configBanner">
+  ⚠ <strong>Configuración pendiente:</strong> completá el bloque <code>CONFIG</code> al inicio del script
+  (tenant, client ID, sitio y lista de SharePoint) antes de usar la app. Ver comentarios del código para detalles.
+</div>
+
+<div class="wrap">
+  <h1>Tablero de tareas del equipo <span style="font-size:13px;color:var(--muted);font-weight:400">· SharePoint</span></h1>
+  <p class="subtitle">Datos en una SharePoint List del tenant corporativo, vía Microsoft Graph. Identidad real del login. Admin asigna owners y deadline; owners y admin gestionan subtareas. Cada rango de tiempo queda atribuido a quien lo cargó.</p>
+
+  <div class="login-box" id="loginBox">
+    <p>Iniciá sesión con tu cuenta corporativa (Microsoft 365) para ver y editar el tablero.</p>
+    <button id="loginBtn">Iniciar sesión con Microsoft</button>
+  </div>
+
+  <div id="app" style="display:none">
+  <div class="controls">
+    <div class="field pin-field" id="pinField">
+      <label for="adminPin">PIN admin (habilita asignar owner y deadline)</label>
+      <input type="password" id="adminPin" placeholder="····" maxlength="8" autocomplete="off">
+    </div>
+    <button class="ghost" id="logoutBtn" style="height:34px;align-self:flex-end">Cerrar sesión</button>
+  </div>
+
+  <div class="add-row">
+    <input type="text" id="newTask" placeholder="Describí la nueva tarea y presioná Enter…" maxlength="200">
+    <button id="addBtn">Agregar</button>
+  </div>
+  <p class="section-note">Ordenadas por deadline más próximo; las tareas sin deadline quedan al final. La categoría autocompleta con las que ya existen.</p>
+
+  <!-- datalist para autocompletar categorías con las ya existentes -->
+  <datalist id="categoriesList"></datalist>
+  <!-- datalist para autocompletar owners con los ya usados en otras tareas -->
+  <datalist id="ownersList"></datalist>
+
+  <div class="table-scroll">
+    <table id="mainTable">
+      <thead>
+        <tr>
+          <th>✓</th><th>Tarea</th><th>Categoría</th><th>Deadline</th><th>Owner</th>
+          <th>Subtareas</th><th>Problema / inconveniente</th>
+          <th>Tracks de tiempo</th><th></th>
+        </tr>
+      </thead>
+      <tbody id="mainBody"></tbody>
+    </table>
+  </div>
+
+  <h2>Tareas activas <span class="rule"></span></h2>
+  <p class="section-note">Solo tareas pendientes, ordenadas por horas acumuladas dentro del horario laboral (9–18 hs), de más a menos. Muestra también avance de subtareas.</p>
+  <div class="table-scroll">
+    <table style="min-width:720px">
+      <thead><tr><th>Tarea</th><th>Categoría</th><th>Owner</th><th>Subtareas</th><th>Horas acumuladas</th></tr></thead>
+      <tbody id="activeBody"></tbody>
+    </table>
+  </div>
+
+  <h2 class="overdue-title">Tareas fuera de deadline <span class="rule"></span></h2>
+  <p class="section-note">Tareas no completadas con deadline vencido, ordenadas por días de retraso (mayor primero).</p>
+  <div class="table-scroll overdue">
+    <table style="min-width:760px">
+      <thead><tr><th>Tarea</th><th>Categoría</th><th>Owner</th><th>Deadline</th><th>Días de retraso</th></tr></thead>
+      <tbody id="overdueBody"></tbody>
+    </table>
+  </div>
+
+  <h2>Agenda semanal por owner <span class="rule"></span></h2>
+  <p class="section-note">Franjas de 9 a 18 hs; se marca cada celda donde el owner tiene un rango de tiempo registrado. Usá las flechas para navegar cualquier semana del histórico.</p>
+  <div class="week-nav">
+    <button class="ghost" id="weekPrev">← Anterior</button>
+    <button class="ghost" id="weekToday">Semana actual</button>
+    <button class="ghost" id="weekNext">Siguiente →</button>
+    <span class="week-label" id="weekLabel"></span>
+  </div>
+  <div id="agendaContainer"></div>
+  </div><!-- /#app -->
+</div>
+
+<!-- Overlay de reportes: se muestra al tocar "Ver reportes" (solo admin) -->
+<div class="reports-overlay" id="reportsOverlay" role="dialog" aria-modal="true" aria-labelledby="reportsTitle">
+  <div class="report-inner">
+    <div class="report-controls">
+      <h1 id="reportsTitle">Reportes</h1>
+      <button id="btnPdf">Exportar a PDF</button>
+      <button class="ghost" id="btnCloseReports">Cerrar</button>
+    </div>
+    <p class="report-meta" id="reportMeta"></p>
+
+    <div class="report-block">
+      <h3>Horas por proyecto</h3>
+      <div class="chart-container" id="projectChart"></div>
+      <div class="table-scroll">
+        <table style="min-width:auto">
+          <thead><tr><th>Proyecto</th><th class="num"># tareas</th><th class="num">Horas totales</th></tr></thead>
+          <tbody id="projectTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="report-block">
+      <h3>Horas por persona y mes</h3>
+      <p class="report-meta" style="margin-top:-6px">Se atribuyen a quien cargó cada rango de tiempo. Tracks históricos sin autor identificado se agrupan bajo "Sin autor (histórico)".</p>
+      <div id="ownerMonthReport"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* =====================================================================
+   TABLERO DE TAREAS · VARIANTE SHAREPOINT + MICROSOFT GRAPH
+   =====================================================================
+   - Cada tarea = un ítem de una SharePoint List. Ediciones POR CAMPO
+     vía PATCH: dos personas editando tareas distintas no se pisan.
+   - Login corporativo con MSAL (cada usuario opera con su cuenta y
+     sus permisos reales de SharePoint).
+   - "Tu nombre" ya no es autodeclarado: viene del displayName del
+     usuario logueado. Owners y autor de tracks usan ese displayName.
+   - PERMISOS EN CLIENTE (no seguridad real):
+     · Admin (PIN): asignar owners y deadline, gestionar subtareas.
+     · Owner de una tarea: gestionar sus subtareas.
+     · Cualquiera: tildar completada, editar categoría/problema,
+       agregar/editar/borrar tracks.
+   - Los permisos "reales" los impone SharePoint sobre la lista: si el
+     usuario no tiene edición, Graph rechaza el cambio y el banner
+     rojo muestra el error de la API.
+   ===================================================================== */
+
+'use strict';
+
+/* ---------- CONFIG (completar los 5 valores antes de usar) ---------- */
+const CONFIG = {
+  tenantId:  'REEMPLAZAR-TENANT-ID',        // Directory (tenant) ID de Entra
+  clientId:  'REEMPLAZAR-CLIENT-ID',        // Application (client) ID
+  siteHostname: 'miempresa.sharepoint.com', // hostname del tenant (sin https)
+  sitePath:     '/sites/MiEquipo',          // ruta del sitio del equipo
+  listName:     'TareasEquipo',             // nombre de la lista
+};
+
+/* PIN admin: restricción de UX, NO seguridad real. */
+const ADMIN_PIN = '2468';
+
+const POLL_MS = 10000; // Graph tiene rate limits: no bajar de ~5s
+const GRAPH   = 'https://graph.microsoft.com/v1.0';
+const SCOPES  = ['User.Read', 'Sites.ReadWrite.All'];
+
+let msalApp    = null;
+let account    = null;
+let siteId     = null;
+let listId     = null;
+let tasks      = [];
+let adminMode  = false;
+let userName   = '';
+let pollTimer  = null;
+let busy       = false;
+let weekOffset = 0;
+let reportsOpen = false;
+
+const $ = (sel) => document.querySelector(sel);
+function escapeHtml(s){
+  return String(s ?? '')
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+function newId(){
+  return (crypto.randomUUID) ? crypto.randomUUID()
+       : 'id-' + Date.now() + '-' + Math.random().toString(36).slice(2,9);
+}
+function fmtHours(h){ return h.toFixed(1).replace('.', ',') + ' h'; }
+function fmtDate(iso){
+  // 'YYYY-MM-DD' → 'DD/MM/YYYY'
+  if (!iso) return '';
+  const [y,m,d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+}
+function taskHours(task){
+  // Cuenta solo el tiempo dentro del horario laboral [9:00, 18:00) de cada día.
+  // Si un rango cruza medianoche o abarca varios días, se recorta día por día
+  // y se descarta lo que caiga fuera de la banda (madrugadas, tardes tarde-noche).
+  const START_H = 9, END_H = 18;
+  let ms = 0;
+  for (const t of (task.tracks || [])){
+    if (!t.start || !t.end) continue;
+    const a = new Date(t.start), b = new Date(t.end);
+    if (isNaN(a) || isNaN(b) || b <= a) continue;
+    // Recorre día por día desde el día de "a" hasta el día de "b"
+    const cursor = new Date(a); cursor.setHours(0,0,0,0);
+    while (cursor < b){
+      const dayStart = new Date(cursor); dayStart.setHours(START_H, 0, 0, 0);
+      const dayEnd   = new Date(cursor); dayEnd.setHours(END_H, 0, 0, 0);
+      const s = a > dayStart ? a : dayStart;
+      const e = b < dayEnd   ? b : dayEnd;
+      if (e > s) ms += (e - s);
+      cursor.setDate(cursor.getDate() + 1);
+    }
+  }
+  return ms / 3600000;
+}
+
+/* Descompone un track en segmentos por día, ya recortados al horario laboral.
+   Devuelve [{ month:'YYYY-MM', date:'YYYY-MM-DD', ms:número }, ...].
+   Se usa en los reportes que necesitan agrupar por mes. */
+function businessHourSegments(track){
+  const out = [];
+  if (!track.start || !track.end) return out;
+  const a = new Date(track.start), b = new Date(track.end);
+  if (isNaN(a) || isNaN(b) || b <= a) return out;
+  const START_H = 9, END_H = 18;
+  const cursor = new Date(a); cursor.setHours(0,0,0,0);
+  while (cursor < b){
+    const dayStart = new Date(cursor); dayStart.setHours(START_H, 0, 0, 0);
+    const dayEnd   = new Date(cursor); dayEnd.setHours(END_H, 0, 0, 0);
+    const s = a > dayStart ? a : dayStart;
+    const e = b < dayEnd   ? b : dayEnd;
+    if (e > s){
+      const y = cursor.getFullYear();
+      const m = String(cursor.getMonth()+1).padStart(2,'0');
+      const d = String(cursor.getDate()).padStart(2,'0');
+      out.push({ month: `${y}-${m}`, date: `${y}-${m}-${d}`, ms: e - s });
+    }
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  return out;
+}
+const MONTH_ES = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+function fmtMonth(ym){
+  // 'YYYY-MM' -> 'Mmm YYYY'
+  const [y,m] = ym.split('-');
+  return MONTH_ES[parseInt(m,10)-1] + ' ' + y;
+}
+function isTrackValid(t){
+  if (!t.start || !t.end) return true;
+  const a = new Date(t.start), b = new Date(t.end);
+  return !(isNaN(a) || isNaN(b) || b <= a);
+}
+function daysOverdue(task){
+  // Días transcurridos desde el deadline hasta hoy (solo si vencido y no completada)
+  if (!task.deadline || task.done) return 0;
+  const today = new Date(); today.setHours(0,0,0,0);
+  const dl = new Date(task.deadline + 'T00:00');
+  if (isNaN(dl) || dl >= today) return 0;
+  return Math.floor((today - dl) / 86400000);
+}
+function mondayOfWeek(offset = 0){
+  // Lunes de la semana actual, corrido "offset" semanas (negativo = pasado, positivo = futuro).
+  const now = new Date();
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + offset * 7);
+  return d;
+}
+const DAY_NAMES = ['Lun','Mar','Mié','Jue','Vie'];
+function fmtDayCol(date){
+  return DAY_NAMES[(date.getDay()+6)%7] + ' ' + date.getDate() + '/' + (date.getMonth()+1);
+}
+function isSameDate(a,b){
+  return a.getFullYear()===b.getFullYear() && a.getMonth()===b.getMonth() && a.getDate()===b.getDate();
+}
+function normalizeName(s){ return (s||'').trim().toLowerCase(); }
+function canEditSubtasks(task){
+  if (adminMode) return true;
+  const me = normalizeName(userName);
+  if (!me) return false;
+  return (task.owners || []).some(o => normalizeName(o) === me);
+}
+function subtasksProgress(task){
+  const subs = task.subtasks || [];
+  const done = subs.filter(s => s.done).length;
+  return { done, total: subs.length };
+}
+
+/* ------------------------- capa Graph / SharePoint ------------------------- */
+function configPending(){
+  return CONFIG.tenantId.startsWith('REEMPLAZAR') || CONFIG.clientId.startsWith('REEMPLAZAR');
+}
+function showError(msg){
+  const b = $('#errorBanner');
+  b.textContent = '✖ ' + msg;
+  b.classList.add('visible');
+  setSyncChip('err', 'error');
+  console.error(msg);
+}
+function clearError(){ $('#errorBanner').classList.remove('visible'); }
+
+async function getToken(){
+  const req = { scopes: SCOPES, account };
+  try{ const res = await msalApp.acquireTokenSilent(req); return res.accessToken; }
+  catch(e){ const res = await msalApp.acquireTokenPopup(req); return res.accessToken; }
+}
+async function graph(path, options = {}){
+  const token = await getToken();
+  const res = await fetch(GRAPH + path, {
+    ...options,
+    headers: { 'Authorization':'Bearer '+token, 'Content-Type':'application/json', ...(options.headers||{}) }
+  });
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => null);
+  if (!res.ok){
+    const detail = data?.error?.message || res.statusText;
+    throw new Error(`Graph ${res.status}: ${detail}`);
+  }
+  return data;
+}
+async function resolveSiteAndList(){
+  const site = await graph(`/sites/${CONFIG.siteHostname}:${CONFIG.sitePath}`);
+  siteId = site.id;
+  const lists = await graph(`/sites/${siteId}/lists?$filter=displayName eq '${CONFIG.listName.replace(/'/g,"''")}'`);
+  if (!lists.value?.length) throw new Error(`No se encontró la lista "${CONFIG.listName}" en el sitio.`);
+  listId = lists.value[0].id;
+}
+
+/* Mapeo ítem de SharePoint → tarea en memoria.
+   Los arrays (owners/tracks/subtasks) van serializados como JSON en
+   columnas de texto para mantener 1 tarea = 1 ítem. */
+function itemToTask(item){
+  const f = item.fields || {};
+  const parseJson = (s, fallback) => {
+    try{ const v = s ? JSON.parse(s) : fallback; return Array.isArray(v) ? v : fallback; }
+    catch(e){ return fallback; }
+  };
+  const owners   = parseJson(f.OwnersJson,   []).map(o => String(o||'').trim()).filter(Boolean);
+  const tracks   = parseJson(f.TracksJson,   []).map(t => ({
+    id: t.id || newId(), start: t.start || '', end: t.end || '', by: t.by || ''
+  }));
+  const subtasks = parseJson(f.SubtasksJson, []).map(s => ({
+    id: s.id || newId(), text: String(s.text||''), done: !!s.done
+  }));
+  return {
+    itemId:    item.id,
+    text:      f.Title || '(sin título)',
+    done:      !!f.Done,
+    category:  f.Category || '',
+    deadline:  f.Deadline ? String(f.Deadline).slice(0,10) : '',
+    owners, tracks, subtasks,
+    problem:   f.Problema || '',
+    createdBy: f.Creador || (item.createdBy?.user?.displayName ?? ''),
+    createdAt: item.createdDateTime ? new Date(item.createdDateTime).getTime() : 0
+  };
+}
+
+async function loadTasks(){
+  const data = await graph(`/sites/${siteId}/lists/${listId}/items?expand=fields&$top=500`);
+  tasks = (data.value || []).map(itemToTask);
+  // Nota: con >500 tareas seguir data['@odata.nextLink'] (paginación).
+}
+
+async function createTaskRemote(text){
+  const body = { fields: {
+    Title: text, Done: false, Category: '', Problema: '',
+    OwnersJson: '[]', TracksJson: '[]', SubtasksJson: '[]',
+    Creador: userName
+  }};
+  const item = await graph(`/sites/${siteId}/lists/${listId}/items`, {
+    method: 'POST', body: JSON.stringify(body)
+  });
+  return itemToTask({ ...item, fields: body.fields, id: item.id });
+}
+
+async function patchTaskFields(itemId, fields){
+  await graph(`/sites/${siteId}/lists/${listId}/items/${itemId}/fields`, {
+    method: 'PATCH', body: JSON.stringify(fields)
+  });
+}
+
+async function deleteTaskRemote(itemId){
+  await graph(`/sites/${siteId}/lists/${listId}/items/${itemId}`, { method: 'DELETE' });
+}
+
+/* mutate: aplica el cambio local + render inmediato, después llama a la
+   API. Si la API falla, muestra el error y recarga el estado real. */
+async function mutate(localFn, remoteFn){
+  busy = true;
+  try{
+    localFn();
+    render();
+    await remoteFn();
+    clearError();
+    setSyncChip('ok', 'sharepoint · sync');
+  }catch(err){
+    showError('No se pudo guardar el cambio: ' + err.message);
+    try{ await loadTasks(); render(); }catch(e){}
+  }finally{ busy = false; }
+}
+
+function startPolling(){
+  pollTimer = setInterval(async () => {
+    if (busy || isUserEditing()) return;
+    try{
+      await loadTasks(); render();
+      setSyncChip('ok', 'sharepoint · sync');
+    }catch(err){
+      console.warn('Fallo de lectura en polling:', err);
+      setSyncChip('warn', 'reintentando…');
+    }
+  }, POLL_MS);
+}
+function isUserEditing(){
+  const el = document.activeElement;
+  return el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && el.id !== 'adminPin';
+}
+
+function setSyncChip(mode, label){
+  const chip = $('#syncChip');
+  chip.classList.remove('ok','warn','err');
+  if (mode) chip.classList.add(mode);
+  $('#syncLabel').textContent = label;
+}
+function setAdminChip(on){
+  const chip = $('#adminChip');
+  chip.classList.toggle('admin-on', on);
+  $('#adminLabel').textContent = on ? 'admin: ON' : 'admin: off';
+  $('#pinField').classList.toggle('active', on);
+  const btn = $('#btnReports');
+  btn.disabled = !on;
+  btn.title = on ? 'Ver reportes de horas' : 'Habilitá el modo admin con el PIN para acceder';
+  if (!on && reportsOpen) closeReports();
+}
+function setUserChip(){ $('#userLabel').textContent = userName ? userName : 'no autenticado'; }
+
+/* ------------------------- helpers de tareas ------------------------- */
+function findTask(id){ return tasks.find(t => t.itemId === id); }
+
+/* ------------------------- render ------------------------- */
+function sortedTasks(){
+  return [...tasks].sort((a,b) => {
+    const da = a.deadline ? new Date(a.deadline + 'T00:00').getTime() : Infinity;
+    const db = b.deadline ? new Date(b.deadline + 'T00:00').getTime() : Infinity;
+    if (da !== db) return da - db;
+    return (a.createdAt||0) - (b.createdAt||0);
+  });
+}
+function allCategories(){
+  return [...new Set(tasks.map(t => (t.category||'').trim()).filter(Boolean))].sort();
+}
+function allOwners(){
+  const set = new Set();
+  for (const t of tasks){
+    for (const o of (t.owners || [])){ if (o.trim()) set.add(o.trim()); }
+  }
+  return [...set].sort();
+}
+function render(){
+  renderCategoriesDatalist();
+  renderOwnersDatalist();
+  renderMain();
+  renderActive();
+  renderOverdue();
+  renderAgenda();
+  if (reportsOpen) renderReports();
+}
+
+function renderCategoriesDatalist(){
+  const dl = $('#categoriesList');
+  dl.innerHTML = allCategories().map(c => `<option value="${escapeHtml(c)}"></option>`).join('');
+}
+function renderOwnersDatalist(){
+  const dl = $('#ownersList');
+  dl.innerHTML = allOwners().map(o => `<option value="${escapeHtml(o)}"></option>`).join('');
+}
+
+function renderSubtasks(task){
+  const canEdit = canEditSubtasks(task);
+  const { done, total } = subtasksProgress(task);
+  const summary = total > 0
+    ? `<span class="subtasks-summary">${done}/${total} completadas</span>`
+    : `<span class="subtasks-summary empty">sin subtareas</span>`;
+
+  const rows = (task.subtasks || []).map(s => {
+    if (canEdit){
+      return `
+        <div class="sub-row">
+          <input type="checkbox" ${s.done?'checked':''} data-action="sub-toggle" data-id="${task.itemId}" data-sub="${s.id}" aria-label="Subtarea completada">
+          <input type="text" value="${escapeHtml(s.text)}" data-action="sub-text" data-id="${task.itemId}" data-sub="${s.id}" maxlength="200" aria-label="Texto de subtarea" class="${s.done?'sub-text done':'sub-text'}">
+          <button class="danger" data-action="sub-del" data-id="${task.itemId}" data-sub="${s.id}" title="Quitar subtarea" aria-label="Quitar subtarea">×</button>
+        </div>`;
+    } else {
+      return `<div class="sub-readonly ${s.done?'done':''}">${s.done?'☑':'☐'} ${escapeHtml(s.text)}</div>`;
+    }
+  }).join('');
+
+  const adder = canEdit ? `
+    <div class="sub-add">
+      <input type="text" placeholder="Nueva subtarea…" maxlength="200" data-action="sub-new-input" data-id="${task.itemId}">
+      <button data-action="sub-add" data-id="${task.itemId}">+</button>
+    </div>` : (total === 0 ? '<div class="sub-locked-note">🔒 solo admin u owner</div>' : '');
+
+  return summary + rows + adder;
+}
+
+function renderMain(){
+  const body = $('#mainBody');
+  const list = sortedTasks();
+  if (!list.length){
+    body.innerHTML = '<tr><td colspan="9" class="empty">Sin tareas todavía. Agregá la primera arriba.</td></tr>';
+    return;
+  }
+  body.innerHTML = list.map(t => {
+    const hours = taskHours(t);
+    const overdue = daysOverdue(t);
+    const tracksHtml = (t.tracks||[]).map(tr => {
+      const by = (tr.by || '').trim();
+      return `
+      <div class="track-row">
+        <input type="datetime-local" value="${escapeHtml(tr.start)}" ${!isTrackValid(tr)?'class="track-invalid"':''}
+               data-action="track-start" data-id="${t.itemId}" data-track="${tr.id}" aria-label="Inicio del rango">
+        <span class="sep">→</span>
+        <input type="datetime-local" value="${escapeHtml(tr.end)}" ${!isTrackValid(tr)?'class="track-invalid"':''}
+               data-action="track-end" data-id="${t.itemId}" data-track="${tr.id}" aria-label="Fin del rango">
+        <button class="danger" data-action="track-del" data-id="${t.itemId}" data-track="${tr.id}" title="Quitar rango" aria-label="Quitar rango">×</button>
+        <span class="track-by ${by?'':'orphan'}" title="Autor del rango">por ${escapeHtml(by || '(sin autor)')}</span>
+      </div>`;
+    }).join('');
+    const ownersHtml = (t.owners || []).map((o, idx) => `
+      <span class="owner-chip">
+        ${escapeHtml(o)}
+        ${adminMode ? `<button class="chip-x" data-action="owner-remove" data-id="${t.itemId}" data-idx="${idx}" title="Quitar owner">×</button>` : ''}
+      </span>`).join('');
+    const ownersBlock = (t.owners && t.owners.length)
+      ? `<div class="owner-chips">${ownersHtml}</div>`
+      : (adminMode ? '' : '<div class="owner-empty">Sin asignar</div>');
+    const ownerAdder = adminMode
+      ? `<input type="text" class="owner-add-input" list="ownersList" placeholder="+ agregar owner"
+                data-action="owner-add-input" data-id="${t.itemId}" maxlength="60" aria-label="Agregar owner">`
+      : '<div class="locked-note">🔒 solo admin</div>';
+    return `
+    <tr class="${t.done ? 'done' : ''}">
+      <td><input type="checkbox" ${t.done?'checked':''} data-action="toggle" data-id="${t.itemId}" aria-label="Completada"></td>
+      <td>
+        <div class="task-title">${escapeHtml(t.text)}</div>
+        <div class="task-meta">agregada por ${escapeHtml(t.createdBy || 'anónimo')}</div>
+      </td>
+      <td class="cat-cell">
+        <input type="text" value="${escapeHtml(t.category)}" placeholder="Sin categoría"
+               list="categoriesList" data-action="category" data-id="${t.itemId}"
+               maxlength="40" aria-label="Categoría">
+      </td>
+      <td class="deadline-cell">
+        <input type="date" value="${escapeHtml(t.deadline)}" ${adminMode?'':'disabled'}
+               data-action="deadline" data-id="${t.itemId}" aria-label="Deadline">
+        ${adminMode ? '' : '<div class="locked-note">🔒 solo admin</div>'}
+        ${overdue > 0 ? `<div class="overdue-note">vencida hace ${overdue} ${overdue===1?'día':'días'}</div>` : ''}
+      </td>
+      <td class="owner-cell">
+        ${ownersBlock}
+        ${ownerAdder}
+      </td>
+      <td>${renderSubtasks(t)}</td>
+      <td><input type="text" value="${escapeHtml(t.problem)}" placeholder="Sin inconvenientes"
+                 data-action="problem" data-id="${t.itemId}" maxlength="300" aria-label="Problema o inconveniente"></td>
+      <td>
+        <span class="hours-total ${hours>0?'':'zero'}">${hours>0 ? fmtHours(hours) : '0 h'}</span>
+        ${tracksHtml}
+        <button class="ghost" data-action="track-add" data-id="${t.itemId}">+ agregar rango</button>
+      </td>
+      <td><button class="danger" data-action="delete" data-id="${t.itemId}" title="Eliminar tarea" aria-label="Eliminar tarea">🗑</button></td>
+    </tr>`;
+  }).join('');
+}
+
+function renderCategoryBadge(cat){
+  return cat
+    ? `<span class="cat-badge">${escapeHtml(cat)}</span>`
+    : `<span class="cat-badge empty">sin categoría</span>`;
+}
+
+function renderActive(){
+  const body = $('#activeBody');
+  const active = tasks.filter(t => !t.done)
+    .map(t => ({ t, hours: taskHours(t), prog: subtasksProgress(t) }))
+    .sort((a,b) => b.hours - a.hours);
+  if (!active.length){
+    body.innerHTML = '<tr><td colspan="5" class="empty">No hay tareas activas.</td></tr>';
+    return;
+  }
+  body.innerHTML = active.map(({t,hours,prog}) => `
+    <tr>
+      <td>${escapeHtml(t.text)}</td>
+      <td>${renderCategoryBadge(t.category)}</td>
+      <td>${t.owners && t.owners.length ? escapeHtml(t.owners.join(', ')) : '<span style="color:var(--muted)">sin owner</span>'}</td>
+      <td style="font-family:var(--font-mono);font-size:12px">
+        ${prog.total > 0 ? `${prog.done}/${prog.total}` : '<span style="color:var(--muted)">—</span>'}
+      </td>
+      <td style="font-family:var(--font-mono)">${fmtHours(hours)}</td>
+    </tr>`).join('');
+}
+
+function renderOverdue(){
+  const body = $('#overdueBody');
+  const overdue = tasks
+    .map(t => ({ t, days: daysOverdue(t) }))
+    .filter(x => x.days > 0)
+    .sort((a,b) => b.days - a.days);
+  if (!overdue.length){
+    body.innerHTML = '<tr><td colspan="5" class="empty">Sin tareas fuera de deadline. 🎉</td></tr>';
+    return;
+  }
+  body.innerHTML = overdue.map(({t,days}) => `
+    <tr>
+      <td>${escapeHtml(t.text)}</td>
+      <td>${renderCategoryBadge(t.category)}</td>
+      <td>${t.owners && t.owners.length ? escapeHtml(t.owners.join(', ')) : '<span style="color:var(--muted)">sin owner</span>'}</td>
+      <td style="font-family:var(--font-mono);font-size:12px">${fmtDate(t.deadline)}</td>
+      <td><span class="delay-badge">${days} ${days===1?'día':'días'}</span></td>
+    </tr>`).join('');
+}
+
+function renderAgenda(){
+  const container = $('#agendaContainer');
+  const monday = mondayOfWeek(weekOffset);
+  const days = Array.from({length:5}, (_,i) => { const d = new Date(monday); d.setDate(monday.getDate()+i); return d; });
+  const label = 'Semana del ' + days[0].getDate() + '/' + (days[0].getMonth()+1) +
+                ' al ' + days[4].getDate() + '/' + (days[4].getMonth()+1);
+  $('#weekLabel').innerHTML = escapeHtml(label) + (weekOffset === 0 ? '<span class="current-tag">(esta semana)</span>' : '');
+
+  // La agenda ahora agrupa por AUTOR de cada track (quién efectivamente
+  // cargó ese rango), no por el owner de la tarea. Una tarea con múltiples
+  // owners puede tener tracks de personas distintas, y cada uno aparece en
+  // la grilla de su autor.
+  const byAuthor = new Map(); // author -> [{ task, track }]
+  for (const task of tasks){
+    for (const tr of (task.tracks || [])){
+      const author = (tr.by || '').trim();
+      if (!author) continue; // tracks huérfanos (sin autor) no van a la agenda
+      if (!byAuthor.has(author)) byAuthor.set(author, []);
+      byAuthor.get(author).push({ task, track: tr });
+    }
+  }
+  const authors = [...byAuthor.keys()].sort((a,b) => a.localeCompare(b, 'es'));
+  if (!authors.length){
+    container.innerHTML = '<p class="empty">Todavía no hay rangos de tiempo cargados con autor identificado.</p>';
+    return;
+  }
+  const today = new Date();
+  container.innerHTML = authors.map(author => {
+    const entries = byAuthor.get(author);
+    let rows = '';
+    for (let h = 9; h < 18; h++){
+      let cells = `<td class="slot-label">${h}:00–${h+1}:00</td>`;
+      for (const day of days){
+        const slotStart = new Date(day); slotStart.setHours(h,0,0,0);
+        const slotEnd   = new Date(day); slotEnd.setHours(h+1,0,0,0);
+        const names = [];
+        for (const { task, track } of entries){
+          const a = new Date(track.start), b = new Date(track.end);
+          if (isNaN(a) || isNaN(b) || b <= a) continue;
+          if (a < slotEnd && b > slotStart) names.push(task.text);
+        }
+        const todayCls = isSameDate(day, today) ? ' today-col' : '';
+        cells += names.length
+          ? `<td class="busy${todayCls}" title="${escapeHtml(names.join(' · '))}"><span class="cell-task">${escapeHtml(names.join(' · '))}</span></td>`
+          : `<td class="${todayCls.trim()}"></td>`;
+      }
+      rows += `<tr>${cells}</tr>`;
+    }
+    const header = days.map(d => `<th${isSameDate(d,today)?' class="today-col"':''}>${fmtDayCol(d)}</th>`).join('');
+    return `
+      <div class="owner-block">
+        <div class="owner-name">${escapeHtml(author)}</div>
+        <div class="table-scroll">
+          <table class="agenda">
+            <thead><tr><th>Hora</th>${header}</tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+/* ======================= REPORTES (solo admin) =======================
+   - Horas por proyecto: agrupa el total de horas laborales por categoría,
+     con tabla + gráfico de barras horizontales en SVG (sin librerías).
+   - Horas por owner y mes: matriz por owner con filas = tareas y columnas
+     = meses que tuvieron actividad. Los tracks se descomponen en
+     segmentos por día antes de sumar, así los rangos que cruzan meses
+     se reparten correctamente.
+   - Los reportes reflejan la fotografía actual del tablero. Si un owner
+     cambió de asignación, sus horas aparecen bajo el owner actual (los
+     tracks no guardan snapshot histórico del owner).
+   ==================================================================== */
+
+function renderReports(){
+  const now = new Date();
+  $('#reportMeta').textContent = 'Generado el ' + now.toLocaleDateString('es-AR') + ' ' + now.toLocaleTimeString('es-AR', {hour:'2-digit', minute:'2-digit'}) + ' · horas contabilizadas dentro del horario laboral 9–18 hs.';
+  renderProjectReport();
+  renderOwnerMonthReport();
+}
+
+function renderProjectReport(){
+  // Agregar horas por categoría
+  const map = new Map();
+  for (const task of tasks){
+    const cat = (task.category || '').trim() || 'Sin categoría';
+    if (!map.has(cat)) map.set(cat, { hours: 0, count: 0 });
+    const entry = map.get(cat);
+    entry.hours += taskHours(task);
+    entry.count += 1;
+  }
+  const rows = [...map.entries()]
+    .map(([cat, v]) => ({ cat, hours: v.hours, count: v.count }))
+    .sort((a,b) => b.hours - a.hours);
+
+  // Chart
+  $('#projectChart').innerHTML = rows.length && rows.some(r => r.hours > 0)
+    ? projectChartSVG(rows)
+    : '<div class="report-empty">Todavía no hay horas cargadas en ningún proyecto.</div>';
+
+  // Table
+  const tbody = $('#projectTableBody');
+  if (!rows.length){
+    tbody.innerHTML = '<tr><td colspan="3" class="empty">Sin datos.</td></tr>';
+    return;
+  }
+  const totalH = rows.reduce((a,r) => a + r.hours, 0);
+  const totalT = rows.reduce((a,r) => a + r.count, 0);
+  tbody.innerHTML = rows.map(r => `
+    <tr>
+      <td>${renderCategoryBadge(r.cat === 'Sin categoría' ? '' : r.cat)}</td>
+      <td class="num">${r.count}</td>
+      <td class="num">${fmtHours(r.hours)}</td>
+    </tr>`).join('') + `
+    <tr class="total-row">
+      <td>Total</td>
+      <td class="num">${totalT}</td>
+      <td class="num">${fmtHours(totalH)}</td>
+    </tr>`;
+}
+
+function projectChartSVG(rows){
+  // Barras horizontales SVG. Sin librerías: renderiza limpio en pantalla y en PDF.
+  const maxH = Math.max(...rows.map(r => r.hours), 0.1);
+  const barH = 26, gap = 10, labelW = 200, valueW = 90, padX = 16, padY = 16;
+  const chartW = 900;
+  const barsW = chartW - labelW - valueW - padX * 2;
+  const height = rows.length * (barH + gap) + padY * 2 - gap;
+  const bars = rows.map((r, i) => {
+    const y = padY + i * (barH + gap);
+    const w = Math.max((r.hours / maxH) * barsW, r.hours > 0 ? 2 : 0);
+    const catLabel = r.cat.length > 26 ? r.cat.slice(0,25) + '…' : r.cat;
+    return `
+      <text class="bar-label" x="${padX + labelW - 10}" y="${y + barH/2 + 4}" text-anchor="end">${escapeHtml(catLabel)}</text>
+      <rect class="bar" x="${padX + labelW}" y="${y}" width="${w}" height="${barH}" rx="4"/>
+      <text class="bar-value" x="${padX + labelW + w + 8}" y="${y + barH/2 + 4}">${fmtHours(r.hours)}</text>
+    `;
+  }).join('');
+  return `<svg viewBox="0 0 ${chartW} ${height}" role="img" aria-label="Horas por proyecto">${bars}</svg>`;
+}
+
+function renderOwnerMonthReport(){
+  // Agrupa por AUTOR de cada track (quién efectivamente cargó las horas).
+  // Antes agrupaba por owner de la tarea, lo que distorsionaba el reporte
+  // cuando había reasignaciones. Ahora las horas siempre se atribuyen a
+  // quien las trabajó, aunque después la tarea cambie de owner o se le
+  // agreguen owners nuevos.
+  const byAuthor = new Map();
+  for (const task of tasks){
+    for (const track of (task.tracks || [])){
+      const author = (track.by || '').trim() || 'Sin autor (histórico)';
+      if (!byAuthor.has(author)) byAuthor.set(author, new Map());
+      const taskMap = byAuthor.get(author);
+      if (!taskMap.has(task.itemId)) taskMap.set(task.itemId, { text: task.text, months: new Map() });
+      const rec = taskMap.get(task.itemId);
+      for (const seg of businessHourSegments(track)){
+        const hrs = seg.ms / 3600000;
+        rec.months.set(seg.month, (rec.months.get(seg.month) || 0) + hrs);
+      }
+    }
+  }
+
+  const container = $('#ownerMonthReport');
+  const authorsWithHours = [...byAuthor.entries()].filter(([, taskMap]) =>
+    [...taskMap.values()].some(r => [...r.months.values()].some(h => h > 0))
+  ).sort((a,b) => a[0].localeCompare(b[0], 'es'));
+
+  if (!authorsWithHours.length){
+    container.innerHTML = '<div class="report-empty">Todavía no hay horas cargadas por ninguna persona.</div>';
+    return;
+  }
+
+  container.innerHTML = authorsWithHours.map(([author, taskMap]) => {
+    const monthSet = new Set();
+    for (const rec of taskMap.values()){
+      for (const m of rec.months.keys()) monthSet.add(m);
+    }
+    const months = [...monthSet].sort();
+
+    const rows = [...taskMap.values()]
+      .map(rec => {
+        const total = [...rec.months.values()].reduce((a,h) => a+h, 0);
+        return { text: rec.text, months: rec.months, total };
+      })
+      .filter(r => r.total > 0)
+      .sort((a,b) => b.total - a.total);
+
+    if (!rows.length) return '';
+
+    const colTotals = months.map(m => rows.reduce((a,r) => a + (r.months.get(m) || 0), 0));
+    const grandTotal = colTotals.reduce((a,x) => a+x, 0);
+
+    const header = '<th>Tarea</th>' +
+      months.map(m => `<th class="num">${escapeHtml(fmtMonth(m))}</th>`).join('') +
+      '<th class="num">Total</th>';
+    const bodyRows = rows.map(r => `
+      <tr>
+        <td>${escapeHtml(r.text)}</td>
+        ${months.map(m => {
+          const v = r.months.get(m) || 0;
+          return `<td class="num">${v > 0 ? fmtHours(v) : '—'}</td>`;
+        }).join('')}
+        <td class="num">${fmtHours(r.total)}</td>
+      </tr>`).join('');
+    const totalRow = `
+      <tr class="total-row">
+        <td>Total</td>
+        ${colTotals.map(t => `<td class="num">${fmtHours(t)}</td>`).join('')}
+        <td class="num">${fmtHours(grandTotal)}</td>
+      </tr>`;
+
+    return `
+      <div class="report-block" style="margin-bottom:24px">
+        <div class="owner-name" style="margin-bottom:8px">${escapeHtml(author)}</div>
+        <div class="table-scroll">
+          <table class="month-table">
+            <thead><tr>${header}</tr></thead>
+            <tbody>${bodyRows}${totalRow}</tbody>
+          </table>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function openReports(){
+  if (!adminMode) return;
+  reportsOpen = true;
+  $('#reportsOverlay').classList.add('visible');
+  document.body.style.overflow = 'hidden';
+  renderReports();
+}
+function closeReports(){
+  reportsOpen = false;
+  $('#reportsOverlay').classList.remove('visible');
+  document.body.style.overflow = '';
+}
+
+/* ------------------------- eventos ------------------------- */
+$('#addBtn').addEventListener('click', () => submitNew());
+$('#newTask').addEventListener('keydown', (e) => { if (e.key === 'Enter') submitNew(); });
+async function submitNew(){
+  const input = $('#newTask');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  busy = true;
+  try{
+    const newTask = await createTaskRemote(text);
+    tasks.push(newTask);
+    render();
+    clearError();
+    setSyncChip('ok', 'sharepoint · sync');
+  }catch(err){
+    showError('No se pudo crear la tarea: ' + err.message);
+  }finally{ busy = false; }
+  input.focus();
+}
+
+$('#adminPin').addEventListener('input', (e) => {
+  const on = e.target.value === ADMIN_PIN;
+  if (on !== adminMode){ adminMode = on; setAdminChip(on); render(); }
+});
+
+/* Login/logout con MSAL. El displayName del usuario logueado es el
+   "userName" (owners y autor de tracks lo usan). */
+$('#loginBtn').addEventListener('click', async () => {
+  if (configPending()){
+    showError('Completá el bloque CONFIG del script antes de iniciar sesión.');
+    return;
+  }
+  try{
+    const res = await msalApp.loginPopup({ scopes: SCOPES });
+    account = res.account;
+    await afterLogin();
+  }catch(err){ showError('No se pudo iniciar sesión: ' + err.message); }
+});
+$('#logoutBtn').addEventListener('click', () => {
+  msalApp.logoutPopup({ account });
+});
+
+async function afterLogin(){
+  clearError();
+  setSyncChip('warn', 'conectando…');
+  const me = await graph('/me');
+  userName = me.displayName || me.userPrincipalName || 'usuario';
+  setUserChip();
+  await resolveSiteAndList();
+  await loadTasks();
+  $('#loginBox').style.display = 'none';
+  $('#app').style.display = 'block';
+  setSyncChip('ok', 'sharepoint · sync');
+  render();
+  startPolling();
+}
+
+/* Navegación de semanas en la agenda. Los datos ya están en los tracks
+   (todos tienen fecha real), así que "ver otra semana" es solo renderizar
+   otro tramo del mismo histórico — nada nuevo que guardar. */
+$('#weekPrev').addEventListener('click',  () => { weekOffset -= 1; renderAgenda(); });
+$('#weekNext').addEventListener('click',  () => { weekOffset += 1; renderAgenda(); });
+$('#weekToday').addEventListener('click', () => { weekOffset  = 0; renderAgenda(); });
+
+/* Reportes: botón disponible solo con admin activo. */
+$('#btnReports').addEventListener('click', openReports);
+$('#btnCloseReports').addEventListener('click', closeReports);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && reportsOpen) closeReports();
+});
+
+/* Exportar a PDF: usa el diálogo nativo del navegador. El @media print
+   del CSS oculta todo lo que no es reporte, así el PDF sale limpio.
+   El usuario elige "Guardar como PDF" en Destino. */
+$('#btnPdf').addEventListener('click', () => {
+  // Un pequeño delay asegura que el render esté commiteado antes de imprimir
+  setTimeout(() => window.print(), 50);
+});
+
+document.addEventListener('keydown', (e) => {
+  const el = e.target.closest('[data-action="sub-new-input"]');
+  if (el && e.key === 'Enter'){
+    e.preventDefault();
+    const id = el.dataset.id;
+    const task = findTask(id);
+    if (!task || !canEditSubtasks(task)) return;
+    const text = el.value.trim();
+    if (!text) return;
+    el.value = '';
+    mutate(
+      () => { task.subtasks = task.subtasks || []; task.subtasks.push({ id: newId(), text, done: false }); },
+      () => patchTaskFields(id, { SubtasksJson: JSON.stringify(task.subtasks) })
+    );
+    return;
+  }
+  // Enter en el input de agregar owner también commitea (evita depender del blur)
+  const ownerEl = e.target.closest('[data-action="owner-add-input"]');
+  if (ownerEl && e.key === 'Enter'){
+    e.preventDefault();
+    ownerEl.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+});
+
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-action]');
+  if (!btn) return;
+  const { action, id, sub, track } = btn.dataset;
+  const task = findTask(id);
+  if (!task) return;
+
+  if (action === 'delete'){
+    mutate(
+      () => { tasks = tasks.filter(t => t.itemId !== id); },
+      () => deleteTaskRemote(id)
+    );
+  } else if (action === 'track-add'){
+    const by = (userName || '').trim();
+    mutate(
+      () => { task.tracks = task.tracks || []; task.tracks.push({ id: newId(), start:'', end:'', by }); },
+      () => patchTaskFields(id, { TracksJson: JSON.stringify(task.tracks) })
+    );
+  } else if (action === 'track-del'){
+    mutate(
+      () => { task.tracks = (task.tracks||[]).filter(t => t.id !== track); },
+      () => patchTaskFields(id, { TracksJson: JSON.stringify(task.tracks) })
+    );
+  } else if (action === 'owner-remove'){
+    if (!adminMode) return;
+    const idx = parseInt(btn.dataset.idx, 10);
+    if (isNaN(idx)) return;
+    mutate(
+      () => { (task.owners || []).splice(idx, 1); },
+      () => patchTaskFields(id, { OwnersJson: JSON.stringify(task.owners) })
+    );
+  } else if (action === 'sub-add'){
+    if (!canEditSubtasks(task)) return;
+    const input = document.querySelector(`[data-action="sub-new-input"][data-id="${id}"]`);
+    const text = input ? input.value.trim() : '';
+    if (!text) return;
+    if (input) input.value = '';
+    mutate(
+      () => { task.subtasks = task.subtasks || []; task.subtasks.push({ id: newId(), text, done: false }); },
+      () => patchTaskFields(id, { SubtasksJson: JSON.stringify(task.subtasks) })
+    );
+  } else if (action === 'sub-del'){
+    if (!canEditSubtasks(task)) return;
+    mutate(
+      () => { task.subtasks = (task.subtasks||[]).filter(s => s.id !== sub); },
+      () => patchTaskFields(id, { SubtasksJson: JSON.stringify(task.subtasks) })
+    );
+  }
+});
+
+document.addEventListener('change', (e) => {
+  const el = e.target.closest('[data-action]');
+  if (!el || el.tagName !== 'INPUT') return;
+  const { action, id, sub, track } = el.dataset;
+  const task = findTask(id);
+  if (!task) return;
+
+  if (action === 'toggle'){
+    mutate(() => { task.done = el.checked; }, () => patchTaskFields(id, { Done: el.checked }));
+  }
+  else if (action === 'category'){
+    const v = el.value.trim();
+    mutate(() => { task.category = v; }, () => patchTaskFields(id, { Category: v }));
+  }
+  else if (action === 'owner-add-input'){
+    if (!adminMode) return;
+    const v = el.value.trim();
+    if (!v){ return; }
+    const exists = (task.owners || []).some(o => normalizeName(o) === normalizeName(v));
+    el.value = '';
+    if (exists){ render(); return; }
+    mutate(
+      () => { task.owners = task.owners || []; task.owners.push(v); },
+      () => patchTaskFields(id, { OwnersJson: JSON.stringify(task.owners) })
+    );
+  }
+  else if (action === 'problem'){
+    const v = el.value.trim();
+    mutate(() => { task.problem = v; }, () => patchTaskFields(id, { Problema: v }));
+  }
+  else if (action === 'deadline'){
+    if (!adminMode) return;
+    const v = el.value;
+    mutate(
+      () => { task.deadline = v; },
+      () => patchTaskFields(id, { Deadline: v ? v + 'T00:00:00Z' : null })
+    );
+  }
+  else if (action === 'track-start' || action === 'track-end'){
+    const tr = (task.tracks||[]).find(t => t.id === track);
+    if (!tr) return;
+    mutate(
+      () => { if (action === 'track-start') tr.start = el.value; else tr.end = el.value; },
+      () => patchTaskFields(id, { TracksJson: JSON.stringify(task.tracks) })
+    );
+  }
+  else if (action === 'sub-toggle'){
+    if (!canEditSubtasks(task)) return;
+    const s = (task.subtasks||[]).find(x => x.id === sub);
+    if (!s) return;
+    mutate(() => { s.done = el.checked; }, () => patchTaskFields(id, { SubtasksJson: JSON.stringify(task.subtasks) }));
+  }
+  else if (action === 'sub-text'){
+    if (!canEditSubtasks(task)) return;
+    const s = (task.subtasks||[]).find(x => x.id === sub);
+    if (!s) return;
+    const v = el.value.trim();
+    if (!v){
+      mutate(
+        () => { task.subtasks = (task.subtasks||[]).filter(x => x.id !== sub); },
+        () => patchTaskFields(id, { SubtasksJson: JSON.stringify(task.subtasks) })
+      );
+    } else {
+      mutate(
+        () => { s.text = v; },
+        () => patchTaskFields(id, { SubtasksJson: JSON.stringify(task.subtasks) })
+      );
+    }
+  }
+});
+
+/* ------------------------- init ------------------------- */
+(function init(){
+  if (configPending()) $('#configBanner').classList.add('visible');
+  setUserChip();
+  setAdminChip(false);
+  msalApp = new msal.PublicClientApplication({
+    auth: {
+      clientId: CONFIG.clientId,
+      authority: `https://login.microsoftonline.com/${CONFIG.tenantId}`,
+      redirectUri: window.location.origin + window.location.pathname
+    },
+    cache: { cacheLocation: 'sessionStorage' } // tokens de MSAL; fuera de artifacts esto sí está disponible
+  });
+  // Reconexión silenciosa si ya hay sesión activa del tenant en el navegador
+  const existing = msalApp.getAllAccounts();
+  if (existing.length && !configPending()){
+    account = existing[0];
+    afterLogin().catch(err => showError('No se pudo reconectar: ' + err.message));
+  }
+})();
+</script>
+</body>
+</html>
